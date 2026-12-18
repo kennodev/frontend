@@ -26,13 +26,14 @@ jobs:
             echo "TARGET_ENV=prod" >> "$GITHUB_ENV"
             echo "PORT=3046" >> "$GITHUB_ENV"
             echo "API_PORT=3047" >> "$GITHUB_ENV"
+            echo "REMOTE_DIR=groupe-8/frontend/prod" >> "$GITHUB_ENV"
           else
             echo "TARGET_ENV=dev" >> "$GITHUB_ENV"
             echo "PORT=3044" >> "$GITHUB_ENV"
             echo "API_PORT=3045" >> "$GITHUB_ENV"
+            echo "REMOTE_DIR=groupe-8/frontend/dev" >> "$GITHUB_ENV"
           fi
           echo "IMAGE_TAG=groupe-8-frontend:${GITHUB_SHA::7}" >> "$GITHUB_ENV"
-          echo "REMOTE_DIR=groupe-8/frontend" >> "$GITHUB_ENV"
 
       - name: Prepare SSH
         env:
@@ -70,6 +71,7 @@ jobs:
       - name: Create .env from deploy values
         run: |
           {
+            echo "ENV_SUFFIX=${TARGET_ENV}"
             echo "PORT=${PORT}"
             echo "API_URL=http://${SSH_HOST_VALUE}:${API_PORT}"
             echo "NEXT_PUBLIC_APP_URL=http://${SSH_HOST_VALUE}:${PORT}"
