@@ -1,0 +1,24 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: groupe-8-frontend
+    env_file:
+      - .env
+    environment:
+      PORT: ${PORT:-3044}
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "${PORT:-3044}:${PORT:-3044}"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:' + (process.env.PORT || '3044') + '/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
