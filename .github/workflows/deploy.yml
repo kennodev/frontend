@@ -72,6 +72,7 @@ jobs:
         run: |
           {
             echo "ENV_SUFFIX=${TARGET_ENV}"
+            echo "COMPOSE_PROJECT_NAME=groupe-8-frontend-${TARGET_ENV}"
             echo "PORT=${PORT}"
             echo "API_URL=http://${SSH_HOST_VALUE}:${API_PORT}"
             echo "NEXT_PUBLIC_APP_URL=http://${SSH_HOST_VALUE}:${PORT}"
