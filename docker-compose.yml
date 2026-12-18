@@ -1,9 +1,9 @@
 services:
   frontend:
+    image: ${IMAGE_TAG:-groupe-8-frontend}
     build:
       context: .
       dockerfile: Dockerfile
-    image: groupe-8-frontend
     container_name: groupe-8-frontend
     env_file:
       - .env
