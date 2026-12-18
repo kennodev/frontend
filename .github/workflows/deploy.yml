@@ -12,10 +12,28 @@ concurrency:
 
 jobs:
   deploy:
-    name: deploy (${{ github.ref_name }})
+    name: deploy (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare variables
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == "main" ]]; then
+            echo "TARGET_ENV=prod" >> "$GITHUB_ENV"
+            echo "PORT=3046" >> "$GITHUB_ENV"
+            echo "API_PORT=3047" >> "$GITHUB_ENV"
+          else
+            echo "TARGET_ENV=dev" >> "$GITHUB_ENV"
+            echo "PORT=3044" >> "$GITHUB_ENV"
+            echo "API_PORT=3045" >> "$GITHUB_ENV"
+          fi
+          echo "IMAGE_TAG=groupe-8-frontend:${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          echo "REMOTE_DIR=groupe-8/frontend" >> "$GITHUB_ENV"
+
       - name: Prepare SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -26,7 +44,7 @@ jobs:
           for name in SSH_PRIVATE_KEY SSH_HOST SSH_USER; do
             [[ -n "${!name}" ]] || { echo "::error::Missing secret $name"; exit 1; }
           done
-          PORT="${SSH_PORT:-22}"
+          PORT_SSH="${SSH_PORT:-22}"
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
@@ -34,37 +52,47 @@ jobs:
             echo "Host target"
             echo "  HostName $SSH_HOST"
             echo "  User $SSH_USER"
-            echo "  Port $PORT"
+            echo "  Port $PORT_SSH"
             echo "  IdentityFile ~/.ssh/id_deploy"
             echo "  BatchMode yes"
             echo "  StrictHostKeyChecking accept-new"
             echo "  ConnectTimeout 15"
           } > ~/.ssh/config
           chmod 600 ~/.ssh/config
+          echo "SSH_HOST_VALUE=$SSH_HOST" >> "$GITHUB_ENV"
+
+      - name: Create .env from deploy values
+        run: |
+          {
+            echo "PORT=${PORT}"
+            echo "API_URL=http://${SSH_HOST_VALUE}:${API_PORT}"
+            echo "NEXT_PUBLIC_APP_URL=http://${SSH_HOST_VALUE}:${PORT}"
+            echo "AUTH_MOCK=false"
+          } > "$RUNNER_TEMP/.env"
+          chmod 600 "$RUNNER_TEMP/.env"
+
+      - name: Build image
+        run: |
+          docker build \
+            --build-arg "NEXT_PUBLIC_APP_URL=http://${SSH_HOST_VALUE}:${PORT}" \
+            -t "$IMAGE_TAG" .
+
+      - name: Send image and config to server
+        run: |
+          ssh target "mkdir -p ~/${REMOTE_DIR}"
+          docker save "$IMAGE_TAG" | gzip | ssh target "gunzip | docker load"
+          scp docker-compose.yml "target:~/${REMOTE_DIR}/docker-compose.yml"
+          ssh target "umask 077 && cat > ~/${REMOTE_DIR}/.env" < "$RUNNER_TEMP/.env"
 
       - name: Deploy on server
-        env:
-          BRANCH: ${{ github.ref_name }}
         run: |
-          ssh target "BRANCH='$BRANCH' bash -s" <<'REMOTE'
+          ssh target "REMOTE_DIR='${REMOTE_DIR}' IMAGE_TAG='${IMAGE_TAG}' bash -s" <<'REMOTE'
           set -euo pipefail
-          cd ~/groupe-8/frontend
-
-          git fetch origin "$BRANCH"
-          git checkout "$BRANCH"
-          git reset --hard "origin/$BRANCH"
-
-          if [[ ! -f .env ]]; then
-            echo "ERROR: .env is missing on server. Create it from .env.example and fill secrets." >&2
-            exit 1
-          fi
-
-          docker compose up -d --build
+          cd ~/"$REMOTE_DIR"
+          export IMAGE_TAG
+          docker compose up -d --no-build --remove-orphans
           REMOTE
 
-      - name: Health check (local on server)
-        env:
-          BRANCH: ${{ github.ref_name }}
+      - name: Health check
         run: |
-          if [[ "$BRANCH" == "main" ]]; then PORT=3046; else PORT=3044; fi
           ssh target "curl -fsS --max-time 10 http://127.0.0.1:${PORT}/ > /dev/null && echo 'Health OK on port ${PORT}'"
